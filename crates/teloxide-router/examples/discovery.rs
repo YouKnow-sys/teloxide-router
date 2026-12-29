@@ -7,6 +7,8 @@ use teloxide_router::{self as txr, RouterExt};
 
 // Admin commands behind a router-level filter, so non-admins never reach
 // any handler in this module. Tried first through its root priority.
+// The `BotCommands` derive triggers this for `String` args (`Infallible` parse error) (fix needed in teloxide).
+#[allow(unreachable_code)]
 mod admin {
     use teloxide::{prelude::*, utils::command::BotCommands};
     use teloxide_router::{self as txr};
