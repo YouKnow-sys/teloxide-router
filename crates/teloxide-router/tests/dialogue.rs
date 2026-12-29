@@ -98,6 +98,16 @@ txr::router!(
     filter = messages_only
 );
 
+#[txr::callback_query(FILTER_FIRST)]
+async fn filter_first_callback(_: CallbackQuery) -> txr::Result {
+    Ok(())
+}
+
+#[txr::callback_query(DIALOGUE_FIRST)]
+async fn dialogue_first_callback(_: CallbackQuery) -> txr::Result {
+    Ok(())
+}
+
 #[tokio::test]
 async fn dialogue_respects_written_order_with_filter() {
     let _ser = common::serial();

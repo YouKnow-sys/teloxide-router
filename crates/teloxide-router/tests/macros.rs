@@ -431,3 +431,37 @@ async fn two_state_enums_must_both_match() {
     );
     assert!(common::take().is_empty());
 }
+
+// Handlers sharing one command parse still fall through one by one.
+
+txr::router!(GROUPED);
+
+#[txr::message(GROUPED, priority = 2, command = Cmd::Start, filter = |_: Message| { common::record("rejected"); false })]
+async fn grouped_rejects() -> txr::Result<()> {
+    Ok(())
+}
+
+#[txr::message(GROUPED, priority = 1, command = Cmd::Start)]
+async fn grouped_accepts() -> txr::Result<()> {
+    common::record("accepted");
+    Ok(())
+}
+
+#[txr::message(GROUPED)]
+async fn grouped_fallback() -> txr::Result<()> {
+    common::record("fallback");
+    Ok(())
+}
+
+#[tokio::test]
+async fn grouped_commands_fall_through() {
+    let _ser = common::serial();
+    let h = GROUPED.build();
+
+    assert!(common::handled(&h, &common::msg_with_text("/start")).await);
+    assert_eq!(common::take(), ["rejected", "accepted"]);
+
+    // Not a command: the whole group is skipped.
+    assert!(common::handled(&h, common::MSG).await);
+    assert_eq!(common::take(), ["fallback"]);
+}

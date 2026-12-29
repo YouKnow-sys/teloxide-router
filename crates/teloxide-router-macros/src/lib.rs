@@ -36,59 +36,68 @@ mod router;
 use proc_macro::TokenStream;
 
 macro_rules! kinds {
-    ($(($kind:ident, $ty:literal)),* $(,)?) => {
+    ($(($kind:ident, $ty:literal, $variant:ident)),* $(,)?) => {
         $(
             #[doc = concat!("Registers a free `async fn` handler for `", stringify!($kind), "` updates on a `Router`.")]
-            #[doc = ""]
-            #[doc = "The first argument names the router; the rest are adapters, applied in"]
-            #[doc = "written order. Each adapter takes one callable or a bracketed list of"]
-            #[doc = "them, sync or async:"]
-            #[doc = ""]
-            #[doc = "```ignore"]
-            #[doc = "use teloxide_router as txr;"]
-            #[doc = ""]
-            #[doc = "txr::router!(ROUTER);"]
-            #[doc = ""]
-            #[doc = concat!("#[txr::", stringify!($kind), "(ROUTER, filter = is_private, map = [parse, log])]")]
-            #[doc = concat!("async fn handler(event: teloxide::types::", $ty, ") -> txr::Result<()> { /* ... */ }")]
-            #[doc = "```"]
-            #[doc = ""]
-            #[doc = "`state = Step::Start` matches a state variant and `command = Cmd::Start`"]
-            #[doc = "matches a `BotCommands` variant, supplying their bound fields as"]
-            #[doc = "dependencies (a tuple for several). `priority = 5` (default 0) orders"]
-            #[doc = "handlers within the router, higher first."]
+            ///
+            /// The first argument names the router; the rest are adapters, applied in
+            /// written order. Each adapter takes one callable or a bracketed list of
+            /// them, sync or async:
+            ///
+            /// ```
+            /// use teloxide_router as txr;
+            ///
+            /// txr::router!(ROUTER);
+            ///
+            /// # fn is_allowed() -> bool { true }
+            /// # fn is_enabled() -> bool { true }
+            /// # fn log() {}
+            #[doc = concat!("#[txr::", stringify!($kind), "(ROUTER, filter = [is_allowed, is_enabled], inspect = log)]")]
+            #[doc = concat!("async fn handler(event: teloxide::types::", $ty, ") -> txr::Result<()> {")]
+            ///     Ok(())
+            /// }
+            /// ```
+            ///
+            /// `state = Step::Start` matches a state variant and `command = Cmd::Start`
+            /// matches a `BotCommands` variant, supplying their bound fields as
+            /// dependencies (a tuple for several). `priority = 5` (default 0) orders
+            /// handlers within the router, higher first.
             #[proc_macro_attribute]
             pub fn $kind(attr: TokenStream, item: TokenStream) -> TokenStream {
-                handler::attribute(Some(quote::format_ident!("filter_{}", stringify!($kind))), attr, item)
+                let kind = handler::Kind {
+                    filter: quote::format_ident!("filter_{}", stringify!($kind)),
+                    variant: quote::format_ident!("{}", stringify!($variant)),
+                };
+                handler::attribute(Some(kind), attr, item)
             }
         )*
     };
 }
 
 kinds! {
-    (message, "Message"),
-    (edited_message, "Message"),
-    (channel_post, "Message"),
-    (edited_channel_post, "Message"),
-    (business_connection, "BusinessConnection"),
-    (business_message, "Message"),
-    (edited_business_message, "Message"),
-    (deleted_business_messages, "BusinessMessagesDeleted"),
-    (message_reaction_updated, "MessageReactionUpdated"),
-    (message_reaction_count_updated, "MessageReactionCountUpdated"),
-    (inline_query, "InlineQuery"),
-    (chosen_inline_result, "ChosenInlineResult"),
-    (callback_query, "CallbackQuery"),
-    (shipping_query, "ShippingQuery"),
-    (pre_checkout_query, "PreCheckoutQuery"),
-    (purchased_paid_media, "PaidMediaPurchased"),
-    (poll, "Poll"),
-    (poll_answer, "PollAnswer"),
-    (my_chat_member, "ChatMemberUpdated"),
-    (chat_member, "ChatMemberUpdated"),
-    (chat_join_request, "ChatJoinRequest"),
-    (chat_boost, "ChatBoostUpdated"),
-    (removed_chat_boost, "ChatBoostRemoved"),
+    (message, "Message", Message),
+    (edited_message, "Message", EditedMessage),
+    (channel_post, "Message", ChannelPost),
+    (edited_channel_post, "Message", EditedChannelPost),
+    (business_connection, "BusinessConnection", BusinessConnection),
+    (business_message, "Message", BusinessMessage),
+    (edited_business_message, "Message", EditedBusinessMessage),
+    (deleted_business_messages, "BusinessMessagesDeleted", DeletedBusinessMessages),
+    (message_reaction_updated, "MessageReactionUpdated", MessageReaction),
+    (message_reaction_count_updated, "MessageReactionCountUpdated", MessageReactionCount),
+    (inline_query, "InlineQuery", InlineQuery),
+    (chosen_inline_result, "ChosenInlineResult", ChosenInlineResult),
+    (callback_query, "CallbackQuery", CallbackQuery),
+    (shipping_query, "ShippingQuery", ShippingQuery),
+    (pre_checkout_query, "PreCheckoutQuery", PreCheckoutQuery),
+    (purchased_paid_media, "PaidMediaPurchased", PurchasedPaidMedia),
+    (poll, "Poll", Poll),
+    (poll_answer, "PollAnswer", PollAnswer),
+    (my_chat_member, "ChatMemberUpdated", MyChatMember),
+    (chat_member, "ChatMemberUpdated", ChatMember),
+    (chat_join_request, "ChatJoinRequest", ChatJoinRequest),
+    (chat_boost, "ChatBoostUpdated", ChatBoost),
+    (removed_chat_boost, "ChatBoostRemoved", RemovedChatBoost),
 }
 
 /// Registers a free `async fn` handler that runs for every update kind.
@@ -108,11 +117,11 @@ pub fn update(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// ```
 /// use teloxide_router as txr;
 ///
-/// fn messages_only(update: teloxide::types::Update) -> bool {
-///     matches!(update.kind, teloxide::types::UpdateKind::Message(_))
+/// fn is_admin(update: teloxide::types::Update) -> bool {
+///     update.from().is_some_and(|user| user.id.0 == 12345)
 /// }
 ///
-/// txr::router!(pub ROUTER, filter = messages_only);
+/// txr::router!(pub ROUTER, filter = is_admin);
 /// # #[txr::message(ROUTER)]
 /// # async fn echo(_: teloxide::types::Message) -> txr::Result<()> { Ok(()) }
 /// # #[tokio::main]
@@ -122,6 +131,12 @@ pub fn update(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// # drop(handler);
 /// # }
 /// ```
+///
+/// Router adapters run only for update kinds that the router or its children
+/// handle: with only `message` handlers, a callback query never reaches them,
+/// and a router without any handlers never runs them. A `txr::update` handler
+/// counts as handling every kind. For a hook that must see every update, add it
+/// above the routers, as in `txr::entry().inspect(log).include_router(&ROUTER)`.
 ///
 /// Child routers are included with `include = [&admin::ROUTER]`; the included
 /// routers' handlers run before this router's own. Every router registers

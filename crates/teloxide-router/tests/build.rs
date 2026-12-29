@@ -108,3 +108,25 @@ fn inclusion_cycle_panics() {
     // No serial guard: the panic would poison it. Nothing records here.
     let _ = CYCLE_A.build();
 }
+
+// A router adapter must not widen what Telegram is asked to send.
+
+fn allow_all(_: teloxide::types::Update) -> bool {
+    true
+}
+
+txr::router!(HINTS, filter = allow_all);
+
+#[txr::message(HINTS)]
+async fn hinted(_: Message) -> txr::Result<()> {
+    Ok(())
+}
+
+#[test]
+fn router_filter_keeps_allowed_updates_narrow() {
+    let description = format!("{:?}", HINTS.build().description());
+    // dptree exposes the hinted kinds only through `Debug`.
+    let observed = description.split("filtered").next().unwrap();
+    assert!(observed.contains("Kind(Message)"), "{description}");
+    assert_eq!(observed.matches("Kind(").count(), 1, "{description}");
+}

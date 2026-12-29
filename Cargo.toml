@@ -3,11 +3,14 @@ resolver = "3"
 members = ["crates/teloxide-router","crates/teloxide-router-macros"]
 
 [workspace.package]
-version = "0.2.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 license = "MIT"
 repository = "https://github.com/YouKnow-sys/teloxide-router"
+
+[workspace.dependencies]
+teloxide = { git = "https://github.com/Youknow-sys/teloxide", branch = "wasm", version = "0.17.0", default-features = false }
+tokio = { version = "1.39", features = ["rt", "macros"] }
 
 [profile.release]
 opt-level = "s"

@@ -1,3 +1,4 @@
+use crate::router::Node;
 use crate::{Handler, Router};
 
 /// `include_router` sugar on handlers, mirroring dptree's builder style.
@@ -21,8 +22,11 @@ pub trait RouterExt {
     /// `self.branch(router.build())`.
     fn include_router(self, router: &'static Router) -> Self;
 
-    /// Branches multiple routers' assembled handler trees into `self` in iteration order;
-    /// sugar for chaining [`include_router`](Self::include_router) calls.
+    /// Branches all the routers into `self` as one tree split by update kind,
+    /// trying routers in iteration order.
+    ///
+    /// Unlike chaining [`include_router`](Self::include_router), which splits
+    /// each router separately, this checks an update's kind once for all of them.
     fn include_routers(self, routers: impl IntoIterator<Item = &'static Router>) -> Self;
 }
 
@@ -31,10 +35,7 @@ impl RouterExt for Handler {
         self.branch(router.build())
     }
 
-    fn include_routers(mut self, routers: impl IntoIterator<Item = &'static Router>) -> Self {
-        for router in routers.into_iter() {
-            self = self.include_router(router);
-        }
-        self
+    fn include_routers(self, routers: impl IntoIterator<Item = &'static Router>) -> Self {
+        self.branch(Node::root(routers).assemble())
     }
 }

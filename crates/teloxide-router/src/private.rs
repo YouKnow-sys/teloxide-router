@@ -9,12 +9,12 @@ pub mod __private {
         inspect_description, map_description, try_filter_description, try_filter_map_description,
         try_map_description,
     };
-    pub use crate::registration::{Registration, RouterRegistration};
+    pub use crate::registration::{Group, Kind, Registration, RouterRegistration};
     pub use crate::{Handler, Output};
     pub use inventory;
     pub use teloxide::dispatching::{HandlerExt, UpdateFilterExt};
     pub use teloxide::dptree;
-    pub use teloxide::types::Update;
+    pub use teloxide::types::{Update, UpdateKind};
 
     /// Constructs a [`Router`](crate::Router); used by the `router!` macro.
     pub const fn new_router(

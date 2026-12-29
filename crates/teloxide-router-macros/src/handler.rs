@@ -9,7 +9,12 @@ use syn::{Item, ItemFn};
 use crate::args::{self, Step};
 use crate::crate_path::crate_path;
 
-pub(crate) fn attribute(kind: Option<Ident>, attr: TokenStream, item: TokenStream) -> TokenStream {
+pub(crate) struct Kind {
+    pub(crate) filter: Ident,
+    pub(crate) variant: Ident,
+}
+
+pub(crate) fn attribute(kind: Option<Kind>, attr: TokenStream, item: TokenStream) -> TokenStream {
     let original = item.clone();
     match expand(kind, attr.into(), item.into()) {
         Ok(tokens) => tokens.into(),
@@ -21,11 +26,7 @@ pub(crate) fn attribute(kind: Option<Ident>, attr: TokenStream, item: TokenStrea
     }
 }
 
-fn expand(
-    kind: Option<Ident>,
-    attr: TokenStream2,
-    item: TokenStream2,
-) -> syn::Result<TokenStream2> {
+fn expand(kind: Option<Kind>, attr: TokenStream2, item: TokenStream2) -> syn::Result<TokenStream2> {
     let handler_fn: ItemFn = match syn::parse2(item.clone()) {
         Ok(handler_fn) => handler_fn,
         Err(e) => {
@@ -53,14 +54,49 @@ fn expand(
     let router = &args.router;
     let priority = args.priority;
 
-    let leaf = match kind {
-        Some(kind) => quote! {
-            <#krate::__private::Update as #krate::__private::UpdateFilterExt<#krate::Output>>
-                ::#kind()
+    let kind = match kind {
+        Some(Kind { filter, variant }) => quote! {
+            ::core::option::Option::Some(#krate::__private::Kind {
+                name: stringify!(#variant),
+                matches: |u: &#krate::__private::Update| {
+                    matches!(u.kind, #krate::__private::UpdateKind::#variant(..))
+                },
+                filter: || {
+                    <#krate::__private::Update as #krate::__private::UpdateFilterExt<#krate::Output>>
+                        ::#filter()
+                },
+            })
         },
-        None => quote! { #krate::entry() },
+        None => quote! { ::core::option::Option::None },
     };
-    let leaf = args.steps.iter().fold(leaf, |base, step| match step {
+
+    // A leading `command` is hoisted into a filter shared with its neighbours.
+    let (group, steps) = match args.steps.split_first() {
+        Some((Step::Command(pat), rest)) => {
+            let enum_path = &pat.enum_path;
+            let group = quote! {
+                ::core::option::Option::Some(#krate::__private::Group {
+                    id: || ::core::any::TypeId::of::<#enum_path>(),
+                    filter: || {
+                        #krate::__private::HandlerExt::filter_command::<#enum_path>(#krate::entry())
+                    },
+                })
+            };
+            (group, rest)
+        }
+        _ => (
+            quote! { ::core::option::Option::None },
+            args.steps.as_slice(),
+        ),
+    };
+    let leaf = match args.steps.first() {
+        Some(Step::Command(pat)) => {
+            let pat = &pat.pat;
+            quote! { #krate::__private::dptree::case![#pat] }
+        }
+        _ => quote! { #krate::entry() },
+    };
+    let leaf = steps.iter().fold(leaf, |base, step| match step {
         Step::Link(link) => link.chain(&krate, base),
         Step::State(pat) => pat.case_chain(&krate, base),
         Step::Command(pat) => {
@@ -81,6 +117,8 @@ fn expand(
                 router: &#router,
                 priority: #priority,
                 location: (file!(), line!(), column!()),
+                kind: #kind,
+                group: #group,
                 build: |__txr_h: #krate::Handler| __txr_h.branch(#leaf.endpoint(#name)),
             }
         }
